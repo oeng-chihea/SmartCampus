@@ -16,6 +16,7 @@ export class SessionsPageFlow {
   private readonly state = inject(SessionsPageState);
   private readonly sessionService = inject(SessionService);
   private readonly alerts = inject(AlertService);
+  private dueCloseTimer: ReturnType<typeof setTimeout> | null = null;
 
   async reload(): Promise<void> {
     this.state.beginLoad();
@@ -27,6 +28,7 @@ export class SessionsPageFlow {
       this.state.setLocations(locations);
       this.state.setSessions(sessions);
       this.state.syncQrAfterReload(sessions);
+      this.scheduleNextAutoClose(sessions);
     } catch (error) {
       this.state.setPageError(
         this.sessionService.mapError(error, 'Failed to load sessions from the API.'),
@@ -240,7 +242,43 @@ export class SessionsPageFlow {
   }
 
   destroy(): void {
+    this.clearAutoCloseTimer();
     this.state.stopQrRefresh();
+  }
+
+  private scheduleNextAutoClose(sessions: AttendanceSession[]): void {
+    this.clearAutoCloseTimer();
+    const nowMs = Date.now();
+    let earliestMs: number | null = null;
+
+    for (const session of sessions) {
+      if (session.status !== 'Open' || !session.dueAt) {
+        continue;
+      }
+      const dueMs = new Date(session.dueAt).getTime();
+      if (Number.isNaN(dueMs)) {
+        continue;
+      }
+      if (earliestMs === null || dueMs < earliestMs) {
+        earliestMs = dueMs;
+      }
+    }
+
+    if (earliestMs === null) {
+      return;
+    }
+
+    const delayMs = Math.min(2_147_483_647, Math.max(1_000, earliestMs - nowMs + 500));
+    this.dueCloseTimer = setTimeout(() => {
+      void this.reload();
+    }, delayMs);
+  }
+
+  private clearAutoCloseTimer(): void {
+    if (this.dueCloseTimer) {
+      clearTimeout(this.dueCloseTimer);
+      this.dueCloseTimer = null;
+    }
   }
 
   private validateTitleAndLocation(): {

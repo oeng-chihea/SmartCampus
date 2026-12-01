@@ -46,12 +46,10 @@
 }
 
 .confirm-dialog__footer {
-  border-top: 1px solid var(--border-subtle);
   display: flex;
   flex-wrap: wrap;
   gap: clamp(10px, 1.5vw, 12px);
   justify-content: flex-end;
-  padding: clamp(14px, 2vw, 18px) clamp(24px, 3.5vw, 36px) clamp(18px, 2.4vw, 24px);
 }
 
 .confirm-dialog__btn {
@@ -106,7 +104,6 @@
 @media (max-width: 640px) {
   .confirm-dialog__footer {
     flex-direction: column-reverse;
-    padding: 14px 18px 18px;
   }
 
   .confirm-dialog__btn {

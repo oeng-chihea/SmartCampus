@@ -4,10 +4,12 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomBytes } from 'crypto';
-import { In, IsNull, Not, Repository } from 'typeorm';
+import { In, IsNull, LessThanOrEqual, Not, Repository } from 'typeorm';
 import { USER_ROLES } from '../../common/constants/roles.constant';
 import {
   QR_PAYLOAD_PREFIX,
@@ -40,8 +42,9 @@ import {
  * Attendance sessions and short-lived QR tokens — persisted in MySQL.
  */
 @Injectable()
-export class SessionsService {
+export class SessionsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SessionsService.name);
+  private autoCloseTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     @InjectRepository(SessionEntity)
@@ -56,6 +59,22 @@ export class SessionsService {
     private readonly students: Repository<StudentEntity>,
     private readonly mail: MailService,
   ) {}
+
+  onModuleInit(): void {
+    this.autoCloseTimer = setInterval(() => {
+      void this.closeExpiredSessions().catch((error) =>
+        this.logger.error('Failed to auto-close expired sessions', error),
+      );
+    }, 30_000);
+    this.autoCloseTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.autoCloseTimer) {
+      clearInterval(this.autoCloseTimer);
+      this.autoCloseTimer = null;
+    }
+  }
 
   async create(
     dto: CreateSessionDto,
@@ -96,6 +115,7 @@ export class SessionsService {
   }
 
   async findAll(actor: AuthenticatedUser): Promise<SessionResponseDto[]> {
+    await this.closeExpiredSessions();
     const rows = await this.sessions.find({
       order: { openedAt: 'DESC' },
     });
@@ -113,6 +133,7 @@ export class SessionsService {
     actor: AuthenticatedUser,
     options: { page: number; limit: number; q?: string },
   ): Promise<PaginatedSessionsResponseDto> {
+    await this.closeExpiredSessions();
     const page = Math.max(1, Math.floor(options.page) || 1);
     const limit = Math.min(100, Math.max(1, Math.floor(options.limit) || 10));
     const q = options.q?.trim() ?? '';
@@ -153,6 +174,7 @@ export class SessionsService {
   async listOpenLive(
     viewer?: AuthenticatedUser,
   ): Promise<OpenSessionLiveDto[]> {
+    await this.closeExpiredSessions();
     const rows = await this.sessions.find({
       where: { status: SESSION_STATUS.open },
       order: { openedAt: 'DESC' },
@@ -172,6 +194,7 @@ export class SessionsService {
     id: string,
     actor: AuthenticatedUser,
   ): Promise<SessionResponseDto> {
+    await this.closeExpiredSessions();
     const session = await this.requireSession(id);
     this.assertCanAccess(session, actor);
     return this.toResponse(session, actor, true);
@@ -182,6 +205,7 @@ export class SessionsService {
    * Rotates automatically when the previous token has expired.
    */
   async getQr(id: string, actor: AuthenticatedUser): Promise<QrResponseDto> {
+    await this.closeExpiredSessions();
     const session = await this.requireSession(id);
     this.assertCanManage(session, actor);
 
@@ -206,6 +230,7 @@ export class SessionsService {
     dto: EditSessionDto,
     actor: AuthenticatedUser,
   ): Promise<SessionResponseDto> {
+    await this.closeExpiredSessions();
     const session = await this.requireSession(id);
     this.assertCanManage(session, actor);
 
@@ -237,19 +262,42 @@ export class SessionsService {
     const session = await this.requireSession(id);
     this.assertCanManage(session, actor);
 
-    if (session.status === SESSION_STATUS.closed) {
-      return this.toResponse(session, actor, false);
-    }
+    await this.markClosed(session, new Date());
 
+    return this.toResponse(session, actor, false);
+  }
+
+  async closeExpiredSessions(now: Date = new Date()): Promise<number> {
+    const candidates = await this.sessions.find({
+      where: {
+        status: SESSION_STATUS.open,
+        dueAt: LessThanOrEqual(now),
+      },
+    });
+    let closedCount = 0;
+    for (const session of candidates) {
+      if (this.isPastDue(session, now)) {
+        await this.markClosed(session, session.dueAt ?? now);
+        closedCount += 1;
+      }
+    }
+    return closedCount;
+  }
+
+  private async markClosed(
+    session: SessionEntity,
+    closedAt: Date = new Date(),
+  ): Promise<void> {
+    if (session.status === SESSION_STATUS.closed) {
+      return;
+    }
     session.status = SESSION_STATUS.closed;
-    session.closedAt = new Date();
+    session.closedAt = closedAt;
     session.qrToken = null;
     session.qrIssuedAt = null;
     session.qrExpiresAt = null;
     await this.sessions.save(session);
     await this.locationsService.decrementSessionsUsing(session.locationId);
-
-    return this.toResponse(session, actor, false);
   }
 
   /**
@@ -292,6 +340,7 @@ export class SessionsService {
     }
 
     if (this.isPastDue(session, now)) {
+      await this.markClosed(session, session.dueAt ?? now);
       throw new ForbiddenException(
         'Attendance for this session is closed. The due time has passed.',
       );
