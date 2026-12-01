@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import {
   formatSessionDue,
   formatSessionOpened,
+  toLocalDateInput,
 } from '../../../../core/utils/date.util';
 import { formatCampusLocationLabel } from '../../../../core/utils/format.util';
 import { VOICE_RECORD_DETAIL_HINT } from '../../../../core/utils/voice-record-summary.util';
@@ -63,6 +64,20 @@ export class SessionsComponent implements OnInit, OnDestroy {
   private readonly flow = inject(SessionsPageFlow);
   private readonly voicePages = inject(VoicePageRegistry);
   private pendingCloseId: string | null = null;
+
+  openTimeMenu: 'hour' | 'minute' | null = null;
+  private hourDraft: string | null = null;
+  private minuteDraft: string | null = null;
+
+  readonly hourOptions: SelectOption[] = Array.from({ length: 12 }, (_, index) => {
+    const hour = String(index + 1).padStart(2, '0');
+    return { value: hour, label: String(index + 1) };
+  });
+
+  private readonly baseMinuteOptions: SelectOption[] = Array.from({ length: 12 }, (_, index) => {
+    const minute = String(index * 5).padStart(2, '0');
+    return { value: minute, label: minute };
+  });
 
   /** Campus location options for the shared animated dropdown. */
   readonly locationOptions = computed<SelectOption[]>(() =>
@@ -186,14 +201,13 @@ export class SessionsComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.voicePages.unregister('sessions');
-    // Modal restores body scroll on destroy; belt-and-suspenders if open on leave.
     if (this.state.createDialogOpen()) {
       document.body.style.overflow = '';
     }
     this.flow.destroy();
   }
 
-  // ── Template event bridges ────────────────────────────────
+
 
   reload(): Promise<void> {
     return this.flow.reload();
@@ -217,6 +231,177 @@ export class SessionsComponent implements OnInit, OnDestroy {
 
   onFieldInput(field: 'title' | 'locationId' | 'dueDate' | 'dueTime'): void {
     this.flow.onFieldInput(field);
+  }
+
+  minuteOptions(): SelectOption[] {
+    const current = this.dueMinute;
+    if (!current || this.baseMinuteOptions.some((option) => option.value === current)) {
+      return this.baseMinuteOptions;
+    }
+    return [...this.baseMinuteOptions, { value: current, label: current }].sort(
+      (a, b) => Number(a.value) - Number(b.value),
+    );
+  }
+
+  get dueHour(): string {
+    const parsed = this.parseDueTime();
+    if (!parsed) {
+      return '';
+    }
+    return String(parsed.hours % 12 || 12).padStart(2, '0');
+  }
+
+  get dueHourDisplay(): string {
+    return this.hourDraft !== null ? this.hourDraft : this.dueHour;
+  }
+
+  get dueMinute(): string {
+    const parsed = this.parseDueTime();
+    if (!parsed) {
+      return '';
+    }
+    return String(parsed.minutes).padStart(2, '0');
+  }
+
+  get dueMinuteDisplay(): string {
+    return this.minuteDraft !== null ? this.minuteDraft : this.dueMinute;
+  }
+
+  get duePeriod(): 'AM' | 'PM' {
+    const parsed = this.parseDueTime();
+    if (!parsed) {
+      return 'AM';
+    }
+    return parsed.hours >= 12 ? 'PM' : 'AM';
+  }
+
+  openTimeDropdown(part: 'hour' | 'minute'): void {
+    this.openTimeMenu = part;
+  }
+
+  toggleTimeDropdown(part: 'hour' | 'minute'): void {
+    this.openTimeMenu = this.openTimeMenu === part ? null : part;
+  }
+
+  closeTimeDropdown(): void {
+    this.openTimeMenu = null;
+  }
+
+  onHourInput(raw: string): void {
+    const digits = raw.replace(/\D/g, '').slice(0, 2);
+    this.hourDraft = digits;
+    if (!digits) {
+      return;
+    }
+    const parsed = Number(digits);
+    if (parsed >= 1 && parsed <= 12) {
+      this.setDueTimeFromParts(String(parsed).padStart(2, '0'), this.dueMinute || '00', this.duePeriod);
+    }
+  }
+
+  onHourBlur(): void {
+    if (this.openTimeMenu === 'hour') {
+      this.openTimeMenu = null;
+    }
+    if (this.hourDraft === null) {
+      return;
+    }
+    const digits = this.hourDraft;
+    this.hourDraft = null;
+    if (!digits) {
+      return;
+    }
+    const clamped = Math.min(12, Math.max(1, Number(digits)));
+    this.setDueTimeFromParts(String(clamped).padStart(2, '0'), this.dueMinute || '00', this.duePeriod);
+  }
+
+  selectHourOption(hour12: string): void {
+    this.hourDraft = null;
+    this.setDueTimeFromParts(hour12, this.dueMinute || '00', this.duePeriod);
+    this.openTimeMenu = null;
+  }
+
+  onMinuteInput(raw: string): void {
+    const digits = raw.replace(/\D/g, '').slice(0, 2);
+    this.minuteDraft = digits;
+    if (!digits) {
+      return;
+    }
+    const parsed = Number(digits);
+    if (parsed >= 0 && parsed <= 59) {
+      this.setDueTimeFromParts(this.dueHour || '12', String(parsed).padStart(2, '0'), this.duePeriod);
+    }
+  }
+
+  onMinuteBlur(): void {
+    if (this.openTimeMenu === 'minute') {
+      this.openTimeMenu = null;
+    }
+    if (this.minuteDraft === null) {
+      return;
+    }
+    const digits = this.minuteDraft;
+    this.minuteDraft = null;
+    if (!digits) {
+      return;
+    }
+    const clamped = Math.min(59, Math.max(0, Number(digits)));
+    this.setDueTimeFromParts(this.dueHour || '12', String(clamped).padStart(2, '0'), this.duePeriod);
+  }
+
+  selectMinuteOption(minute: string): void {
+    this.minuteDraft = null;
+    this.setDueTimeFromParts(this.dueHour || '12', minute, this.duePeriod);
+    this.openTimeMenu = null;
+  }
+
+  setDueDayOffset(days: number): void {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    this.state.dueDate = toLocalDateInput(date);
+    this.onFieldInput('dueDate');
+  }
+
+  isDueDayOffset(days: number): boolean {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    return this.state.dueDate === toLocalDateInput(date);
+  }
+
+  onDuePeriodChange(period: 'AM' | 'PM'): void {
+    const hour12 = this.dueHour || '12';
+    const minute = this.dueMinute || '00';
+    this.setDueTimeFromParts(hour12, minute, period);
+  }
+
+  private parseDueTime(): { hours: number; minutes: number } | null {
+    const match = /^(\d{1,2}):(\d{2})/.exec(this.state.dueTime.trim());
+    if (!match) {
+      return null;
+    }
+    const hours = Number(match[1]);
+    const minutes = Number(match[2]);
+    if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
+      return null;
+    }
+    return { hours, minutes };
+  }
+
+  private setDueTimeFromParts(hour12Value: string, minuteValue: string, period: 'AM' | 'PM'): void {
+    const rawHour = Number(hour12Value);
+    const rawMinute = Number(minuteValue);
+    if (!Number.isInteger(rawHour) || rawHour < 1 || rawHour > 12) {
+      return;
+    }
+    if (!Number.isInteger(rawMinute) || rawMinute < 0 || rawMinute > 59) {
+      return;
+    }
+    let hours24 = rawHour % 12;
+    if (period === 'PM') {
+      hours24 += 12;
+    }
+    this.state.dueTime = `${String(hours24).padStart(2, '0')}:${String(rawMinute).padStart(2, '0')}`;
+    this.onFieldInput('dueTime');
   }
 
   formatDue(value: string | null | undefined): string {
@@ -379,6 +564,8 @@ export class SessionsComponent implements OnInit, OnDestroy {
     return { ok: false, message: 'I can show QR, edit, close, or delete a session.' };
   }
 
+
+  
   private async voiceConfirm(args: VoiceConfirmArgs): Promise<VoiceToolResult> {
     if (!args.confirm) {
       this.pendingCloseId = null;

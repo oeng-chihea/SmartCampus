@@ -217,6 +217,7 @@
         }
       </div>
 
+    
       @if (!state.isEditDialog()) {
         <div
           class="session-create-form__field"
@@ -228,10 +229,32 @@
             Due
             <abbr class="session-create-form__required" title="required">*</abbr>
           </span>
+
           <div class="session-create-form__due-row">
-            <label class="session-create-form__due-part">
-              <span class="session-create-form__due-caption">Date</span>
+            <div class="session-create-form__due-part">
+              <div class="session-create-form__due-caption-row">
+                <label class="session-create-form__due-caption" for="session-due-date">Date</label>
+                <div class="session-create-form__day-chips">
+                  <button
+                    type="button"
+                    class="session-create-form__day-chip"
+                    [class.is-active]="isDueDayOffset(0)"
+                    (click)="setDueDayOffset(0)"
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    class="session-create-form__day-chip"
+                    [class.is-active]="isDueDayOffset(1)"
+                    (click)="setDueDayOffset(1)"
+                  >
+                    Tomorrow
+                  </button>
+                </div>
+              </div>
               <input
+                id="session-due-date"
                 type="date"
                 name="dueDate"
                 [(ngModel)]="state.dueDate"
@@ -245,26 +268,139 @@
                     : 'session-due-hint'
                 "
               />
-            </label>
-            <label class="session-create-form__due-part">
-              <span class="session-create-form__due-caption">Time</span>
-              <input
-                type="time"
-                name="dueTime"
-                [(ngModel)]="state.dueTime"
-                (ngModelChange)="onFieldInput('dueTime')"
-                [class.is-invalid]="state.hasFieldError('dueTime')"
-                [attr.aria-invalid]="state.hasFieldError('dueTime')"
-                [attr.aria-describedby]="
-                  state.hasFieldError('dueDate') || state.hasFieldError('dueTime')
-                    ? 'session-due-error'
-                    : 'session-due-hint'
-                "
-              />
-            </label>
+            </div>
+
+            <div class="session-create-form__due-part">
+              <span class="session-create-form__due-caption" id="session-due-time-label">Time</span>
+              <div
+                class="session-create-form__time-picker"
+                role="group"
+                aria-labelledby="session-due-time-label"
+              >
+                <div
+                  class="session-create-form__time-combo"
+                  [class.session-create-form__time-combo--open]="openTimeMenu === 'hour'"
+                >
+                  <input
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="2"
+                    name="dueHour"
+                    autocomplete="off"
+                    placeholder="Hr"
+                    aria-label="Due hour"
+                    [value]="dueHourDisplay"
+                    [class.is-invalid]="state.hasFieldError('dueTime')"
+                    [attr.aria-invalid]="state.hasFieldError('dueTime')"
+                    [attr.aria-expanded]="openTimeMenu === 'hour'"
+                    (focus)="openTimeDropdown('hour')"
+                    (input)="onHourInput($any($event.target).value)"
+                    (blur)="onHourBlur()"
+                    (keydown.escape)="closeTimeDropdown()"
+                  />
+                  <button
+                    type="button"
+                    class="session-create-form__time-toggle"
+                    tabindex="-1"
+                    aria-label="Toggle hour options"
+                    (mousedown)="$event.preventDefault(); toggleTimeDropdown('hour')"
+                  >
+                    ▾
+                  </button>
+                  @if (openTimeMenu === 'hour') {
+                    <div class="session-create-form__time-menu" role="listbox" aria-label="Hours">
+                      @for (option of hourOptions; track option.value) {
+                        <button
+                          type="button"
+                          role="option"
+                          class="session-create-form__time-option"
+                          [class.is-selected]="option.value === dueHour"
+                          [attr.aria-selected]="option.value === dueHour"
+                          (mousedown)="$event.preventDefault(); selectHourOption(option.value)"
+                        >
+                          {{ option.label }}
+                        </button>
+                      }
+                    </div>
+                  }
+                </div>
+
+                <span class="session-create-form__time-sep" aria-hidden="true">:</span>
+
+                <div
+                  class="session-create-form__time-combo"
+                  [class.session-create-form__time-combo--open]="openTimeMenu === 'minute'"
+                >
+                  <input
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="2"
+                    name="dueMinute"
+                    autocomplete="off"
+                    placeholder="Min"
+                    aria-label="Due minute"
+                    [value]="dueMinuteDisplay"
+                    [class.is-invalid]="state.hasFieldError('dueTime')"
+                    [attr.aria-invalid]="state.hasFieldError('dueTime')"
+                    [attr.aria-expanded]="openTimeMenu === 'minute'"
+                    (focus)="openTimeDropdown('minute')"
+                    (input)="onMinuteInput($any($event.target).value)"
+                    (blur)="onMinuteBlur()"
+                    (keydown.escape)="closeTimeDropdown()"
+                  />
+                  <button
+                    type="button"
+                    class="session-create-form__time-toggle"
+                    tabindex="-1"
+                    aria-label="Toggle minute options"
+                    (mousedown)="$event.preventDefault(); toggleTimeDropdown('minute')"
+                  >
+                    ▾
+                  </button>
+                  @if (openTimeMenu === 'minute') {
+                    <div class="session-create-form__time-menu" role="listbox" aria-label="Minutes">
+                      @for (option of minuteOptions(); track option.value) {
+                        <button
+                          type="button"
+                          role="option"
+                          class="session-create-form__time-option"
+                          [class.is-selected]="option.value === dueMinute"
+                          [attr.aria-selected]="option.value === dueMinute"
+                          (mousedown)="$event.preventDefault(); selectMinuteOption(option.value)"
+                        >
+                          {{ option.label }}
+                        </button>
+                      }
+                    </div>
+                  }
+                </div>
+
+                <div class="session-create-form__period" role="group" aria-label="AM or PM">
+                  <button
+                    type="button"
+                    class="session-create-form__period-btn"
+                    [class.is-active]="duePeriod === 'AM'"
+                    [attr.aria-pressed]="duePeriod === 'AM'"
+                    (click)="onDuePeriodChange('AM')"
+                  >
+                    AM
+                  </button>
+                  <button
+                    type="button"
+                    class="session-create-form__period-btn"
+                    [class.is-active]="duePeriod === 'PM'"
+                    [attr.aria-pressed]="duePeriod === 'PM'"
+                    (click)="onDuePeriodChange('PM')"
+                  >
+                    PM
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
+
           <span id="session-due-hint" class="session-create-form__hint">
-            Students can mark present until this date and time. Pick tomorrow to set a next-day deadline.
+            Students can mark present until this date and time. Type a number or select from the list.
           </span>
           @if (state.fieldError('dueDate') || state.fieldError('dueTime'); as dueErr) {
             <span id="session-due-error" class="session-create-form__field-error">{{ dueErr }}</span>

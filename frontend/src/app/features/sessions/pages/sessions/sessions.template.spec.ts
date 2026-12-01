@@ -10,7 +10,8 @@ describe('Sessions template', () => {
     expect(template).toContain('@if (!state.isEditDialog())');
     expect(template).toContain('id="session-due-label"');
     expect(template).toContain('name="dueDate"');
-    expect(template).toContain('name="dueTime"');
+    expect(template).toContain('name="dueHour"');
+    expect(template).toContain('name="dueMinute"');
     expect(template).toContain('Session title');
     expect(template).toContain('Campus location');
   });
