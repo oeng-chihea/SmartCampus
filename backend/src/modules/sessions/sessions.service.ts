@@ -46,10 +46,12 @@ export class SessionsService {
   constructor(
     @InjectRepository(SessionEntity)
     private readonly sessions: Repository<SessionEntity>,
+
     @InjectRepository(AttendanceRecordEntity)
     private readonly attendanceRecords: Repository<AttendanceRecordEntity>,
     private readonly locationsService: LocationsService,
     private readonly authService: AuthService,
+    
     @InjectRepository(StudentEntity)
     private readonly students: Repository<StudentEntity>,
     private readonly mail: MailService,

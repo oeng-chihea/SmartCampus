@@ -35,10 +35,7 @@ export class SessionsController {
     return this.sessionsService.create(body, user);
   }
 
-  /**
-   * Full list when no page/limit (Sessions page).
-   * Paginated envelope when `page` or `limit` is set (session picker).
-   */
+
   @Get()
   @Roles(USER_ROLES.teacher)
   findAll(

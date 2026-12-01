@@ -36,8 +36,10 @@ export class LocationsService {
   constructor(
     @InjectRepository(LocationEntity)
     private readonly locations: Repository<LocationEntity>,
+
     @InjectRepository(SessionEntity)
     private readonly sessions: Repository<SessionEntity>,
+    
     @InjectRepository(AttendanceRecordEntity)
     private readonly records: Repository<AttendanceRecordEntity>,
   ) {}

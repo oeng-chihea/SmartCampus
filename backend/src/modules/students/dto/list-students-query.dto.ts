@@ -15,5 +15,5 @@ export class ListStudentsQueryDto {
 
   @IsOptional()
   @IsIn(STUDENT_STATUSES)
-  status?: (typeof STUDENT_STATUSES)[number];
+  status?: (typeof STUDENT_STATUSES)[number]; 
 }
